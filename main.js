@@ -1,11 +1,16 @@
 let audioCtx;
 let globalGain;
+let currentWaveform = document.getElementById("waveform").value;
 
 document.addEventListener("DOMContentLoaded", function(event) {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     globalGain = audioCtx.createGain();
     globalGain.gain.setValueAtTime(0.8, audioCtx.currentTime);
     globalGain.connect(audioCtx.destination);
+
+    document.getElementById("waveform").addEventListener("change", function(e) {
+        currentWaveform = e.target.value;
+    });
 });
 
 const keyboardFrequencyMap = {
@@ -39,9 +44,23 @@ window.addEventListener('keydown', keyDown, false);
 window.addEventListener('keyup', keyUp, false);
 
 const activeOscillators = {}
+const releaseTime = 0.15; //seconds
+const attackTime = 0.01; 
+const decayTime = 0.08;
+const sustainLevel = 0.35;
+const basePeak = 0.35;
 
+/**
+ * Handles keydown events to start playing a note.
+ * @param {object} event The event object from the keydown event.
+ */
 function keyDown(event) {
-    if (audioCtx?.state === "suspended") audioCtx.resume();
+    if (event.repeat){
+        return;
+    }
+    if (audioCtx?.state === "suspended"){
+        audioCtx.resume();
+    }
     const key = (event.detail || event.which).toString();
     if (keyboardFrequencyMap[key] && !activeOscillators[key]) {
       playNote(key);
@@ -51,21 +70,69 @@ function keyDown(event) {
 function keyUp(event) {
     const key = (event.detail || event.which).toString();
     if (keyboardFrequencyMap[key] && activeOscillators[key]) {
-        activeOscillators[key].osc.stop();
+        const now = audioCtx.currentTime;
+        const { osc, gain } = activeOscillators[key];
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setTargetAtTime(0.0001, now, releaseTime / 3);
+        osc.stop(now + releaseTime * 3);
         delete activeOscillators[key];
     }
 }
 
+// function keyUp(event) {
+//     const key = (event.detail || event.which).toString();
+//     if (keyboardFrequencyMap[key] && activeOscillators[key]) {
+//         const now = audioCtx.currentTime;
+//         const { osc, gain } = activeOscillators[key];
+//         gain.gain.cancelScheduledValues(now);
+//         gain.gain.setTargetAtTime(0.0001, now, releaseTime / 3);
+//         osc.stop(now + releaseTime + 0.02);
+//         // Defer delete until after release completes
+//         // osc.onended = () => {
+//         //     osc.disconnect();
+//         //     gain.disconnect();
+//         //     delete activeOscillators[key];
+//         // };
+//         delete activeOscillators[key];
+//     }
+// }
+
+function updateGains(){
+    let N = Object.keys(activeOscillators).length;
+    if (N === 0){
+        return;
+    }
+    const Scaled = basePeak / N;
+    const now = audioCtx.currentTime;
+    for (const key in activeOscillators){
+        const {gain} = activeOscillators[key];
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.exponentialRampToValueAtTime(Scaled * sustainLevel, now + 0.05);
+    }
+}
 function playNote(key) {
     const osc = audioCtx.createOscillator();
     const noteGain = audioCtx.createGain();
 
-    noteGain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+    const N = Object.keys(activeOscillators).length + 1; // +1 for the note we're adding
+    const scaledPeak = basePeak / N;
+
+    const now = audioCtx.currentTime;
+
+    noteGain.gain.setValueAtTime(0.00001, now); // Increased gain value
+    noteGain.gain.exponentialRampToValueAtTime(scaledPeak, now + attackTime);
+    noteGain.gain.exponentialRampToValueAtTime(scaledPeak * sustainLevel, now + attackTime + decayTime);
+    
+
     noteGain.connect(globalGain);
     osc.connect(noteGain);
 
-    osc.frequency.setValueAtTime(keyboardFrequencyMap[key], audioCtx.currentTime)
-    osc.type = 'sine' //choose your favorite waveform
+    osc.frequency.setValueAtTime(keyboardFrequencyMap[key], now);
+    osc.type = currentWaveform; // Choose your favorite waveform
     osc.start();
-    activeOscillators[key] = {osc: osc, gain: noteGain};
+    activeOscillators[key] = { osc: osc, gain: noteGain };
+
+    updateGains();
+
 }
