@@ -1,3 +1,6 @@
+import { setupCanvas, startAnimation, createVisualNote, releaseVisualNote, removeVisualNote } from './cool_feature.js';
+
+
 let audioCtx;
 let globalGain;
 let currentWaveform = document.getElementById("waveform").value;
@@ -11,6 +14,9 @@ document.addEventListener("DOMContentLoaded", function(event) {
     document.getElementById("waveform").addEventListener("change", function(e) {
         currentWaveform = e.target.value;
     });
+
+    setupCanvas();
+    startAnimation();
 });
 
 const keyboardFrequencyMap = {
@@ -75,7 +81,12 @@ function keyUp(event) {
         gain.gain.cancelScheduledValues(now);
         gain.gain.setTargetAtTime(0.0001, now, releaseTime / 3);
         osc.stop(now + releaseTime * 3);
-        delete activeOscillators[key];
+        
+        releaseVisualNote(key);
+        osc.onended = () => {
+            delete activeOscillators[key];
+            removeVisualNote(key);
+        };
     }
 }
 
@@ -134,5 +145,6 @@ function playNote(key) {
     activeOscillators[key] = { osc: osc, gain: noteGain };
 
     updateGains();
+    createVisualNote(key, keyboardFrequencyMap[key]);
 
 }
