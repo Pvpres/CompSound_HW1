@@ -68,8 +68,18 @@ function keyDown(event) {
         audioCtx.resume();
     }
     const key = (event.detail || event.which).toString();
-    if (keyboardFrequencyMap[key] && !activeOscillators[key]) {
-      playNote(key);
+    
+    if (keyboardFrequencyMap[key]) {
+        // If note is already playing, stop it first
+        if (activeOscillators[key]) {
+            const { osc, gain } = activeOscillators[key];
+            osc.onended = null; // Prevent cleanup from happening
+            osc.stop();
+            gain.disconnect();
+            removeVisualNote(key); // Clean up visualization too
+            delete activeOscillators[key];
+        }
+        playNote(key);
     }
 }
 
