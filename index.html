@@ -2,67 +2,199 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Homework 1 by Preston Pressoir for Computational Sound</title>
+    <title>Lab 2 Synth by Preston Pressoir for Computational Sound</title>
     <style>
         * {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
         }
-        
+
         body {
             font-family: 'Courier New', monospace;
             background: #0a0a0a;
             color: #e0e0e0;
             min-height: 100vh;
-            overflow: hidden;
+            overflow-x: hidden;
             position: relative;
         }
-        
+
         .controls {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            padding: 20px;
-            background: rgba(20, 20, 20, 0.8);
-            border-bottom: 1px solid #333;
+            position: relative;
             z-index: 10;
+            padding: 16px 20px;
+            background: rgba(20, 20, 20, 0.92);
+            border-bottom: 1px solid #333;
             backdrop-filter: blur(10px);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px 24px;
+            align-items: flex-start;
         }
 
-        
-        .controls select {
-            background: #ffffff;
-            color: #000000;
-            border: 1px solid #333;
-            padding: 8px 12px;
+        .controls select, .controls input[type="range"] {
+            background: #1a1a1a;
+            color: #e0e0e0;
+            border: 1px solid #444;
             font-family: 'Courier New', monospace;
-            font-size: 14px;
+            font-size: 13px;
             cursor: pointer;
-            transition: border-color 0.2s;
         }
-        
+
+        .controls select {
+            padding: 6px 10px;
+        }
+
+        .controls input[type="range"] {
+            width: 120px;
+            accent-color: #6cf;
+        }
+
+        .ctrl-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            min-width: 150px;
+        }
+
+        .ctrl-group h3 {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #6cf;
+            border-bottom: 1px solid #333;
+            padding-bottom: 4px;
+            margin-bottom: 2px;
+        }
+
+        .ctrl-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+        }
+
+        .ctrl-row label {
+            min-width: 70px;
+            flex-shrink: 0;
+        }
+
+        .ctrl-row .val {
+            min-width: 40px;
+            text-align: right;
+            color: #888;
+            font-size: 11px;
+        }
+
+        .ctrl-row input[type="checkbox"] {
+            accent-color: #6cf;
+        }
+
         #waveCanvas {
             width: 100vw;
-            height: 100vh;
+            height: calc(100vh - 200px);
             display: block;
             background: #0a0a0a;
-            position: fixed;
-            top: 0;
-            left: 0;
         }
     </style>
 </head>
 <body>
     <div class="controls">
-        <label for="waveform">Waveform:</label>
-        <select id="waveform">
-            <option value="sine">Sine Wave</option>
-            <option value="square">Square Wave</option>
-            <option value="sawtooth">Sawtooth Wave</option>
-            <option value="triangle">Triangle Wave</option>
-        </select>
+        <div class="ctrl-group">
+            <h3>Synth Mode</h3>
+            <div class="ctrl-row">
+                <label for="synthMode">Mode</label>
+                <select id="synthMode">
+                    <option value="additive">Additive</option>
+                    <option value="am">AM</option>
+                    <option value="fm">FM</option>
+                </select>
+            </div>
+            <div class="ctrl-row">
+                <label for="volumeSlider">Volume</label>
+                <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.8">
+                <span class="val" id="volumeSliderVal">0.8</span>
+            </div>
+        </div>
+
+        <div class="ctrl-group">
+            <h3>Additive</h3>
+            <div class="ctrl-row">
+                <label for="additivePartials">Partials</label>
+                <input type="range" id="additivePartials" min="2" max="8" step="1" value="4">
+                <span class="val" id="additivePartialsVal">4</span>
+            </div>
+        </div>
+
+        <div class="ctrl-group">
+            <h3>AM Synthesis</h3>
+            <div class="ctrl-row">
+                <label for="amModFreqSlider">Mod Freq</label>
+                <input type="range" id="amModFreqSlider" min="0.5" max="50" step="0.5" value="8">
+                <span class="val" id="amModFreqSliderVal">8</span>
+            </div>
+            <div class="ctrl-row">
+                <label for="amModDepthSlider">Mod Depth</label>
+                <input type="range" id="amModDepthSlider" min="0" max="1" step="0.01" value="0.5">
+                <span class="val" id="amModDepthSliderVal">0.5</span>
+            </div>
+        </div>
+
+        <div class="ctrl-group">
+            <h3>FM Synthesis</h3>
+            <div class="ctrl-row">
+                <label for="fmModFreqSlider">Mod Freq</label>
+                <input type="range" id="fmModFreqSlider" min="1" max="1000" step="1" value="200">
+                <span class="val" id="fmModFreqSliderVal">200</span>
+            </div>
+            <div class="ctrl-row">
+                <label for="fmModIndexSlider">Mod Index</label>
+                <input type="range" id="fmModIndexSlider" min="0" max="1000" step="1" value="300">
+                <span class="val" id="fmModIndexSliderVal">300</span>
+            </div>
+        </div>
+
+        <div class="ctrl-group">
+            <h3>Envelope (ADSR)</h3>
+            <div class="ctrl-row">
+                <label for="attackSlider">Attack</label>
+                <input type="range" id="attackSlider" min="0.001" max="0.5" step="0.001" value="0.01">
+                <span class="val" id="attackSliderVal">0.01</span>
+            </div>
+            <div class="ctrl-row">
+                <label for="decaySlider">Decay</label>
+                <input type="range" id="decaySlider" min="0.01" max="0.5" step="0.01" value="0.08">
+                <span class="val" id="decaySliderVal">0.08</span>
+            </div>
+            <div class="ctrl-row">
+                <label for="sustainSlider">Sustain</label>
+                <input type="range" id="sustainSlider" min="0.01" max="1" step="0.01" value="0.35">
+                <span class="val" id="sustainSliderVal">0.35</span>
+            </div>
+            <div class="ctrl-row">
+                <label for="releaseSlider">Release</label>
+                <input type="range" id="releaseSlider" min="0.01" max="1" step="0.01" value="0.15">
+                <span class="val" id="releaseSliderVal">0.15</span>
+            </div>
+        </div>
+
+        <div class="ctrl-group">
+            <h3>LFO (Tremolo)</h3>
+            <div class="ctrl-row">
+                <label for="lfoToggle">Enabled</label>
+                <input type="checkbox" id="lfoToggle" checked>
+            </div>
+            <div class="ctrl-row">
+                <label for="lfoRateSlider">Rate</label>
+                <input type="range" id="lfoRateSlider" min="0.1" max="20" step="0.1" value="4">
+                <span class="val" id="lfoRateSliderVal">4</span>
+            </div>
+            <div class="ctrl-row">
+                <label for="lfoDepthSlider">Depth</label>
+                <input type="range" id="lfoDepthSlider" min="0" max="1" step="0.01" value="0.3">
+                <span class="val" id="lfoDepthSliderVal">0.3</span>
+            </div>
+        </div>
     </div>
     <canvas id="waveCanvas"></canvas>
 </body>

@@ -1,23 +1,128 @@
 import { setupCanvas, startAnimation, createVisualNote, releaseVisualNote, removeVisualNote } from './cool_feature.js';
 
-
 let audioCtx;
 let globalGain;
-let currentWaveform = document.getElementById("waveform").value;
+let compressor;
 
-document.addEventListener("DOMContentLoaded", function(event) {
+let currentMode = 'additive';
+
+let additivePartialCount = 4;
+let additivePartialAmplitudes = [1.0, 0.5, 0.25, 0.12];
+
+let amModFreq = 8;
+let amModDepth = 0.5;
+
+let fmModFreq = 200;
+let fmModIndex = 300;
+
+let attackTime = 0.01;
+let decayTime = 0.08;
+let sustainLevel = 0.35;
+let releaseTime = 0.15;
+const basePeak = 0.35;
+
+let lfoRate = 4;
+let lfoDepth = 0.3;
+let lfoEnabled = true;
+let lfoNode = null;
+let lfoGainNode = null;
+
+document.addEventListener("DOMContentLoaded", function () {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    compressor = audioCtx.createDynamicsCompressor();
+    compressor.threshold.setValueAtTime(-24, audioCtx.currentTime);
+    compressor.knee.setValueAtTime(30, audioCtx.currentTime);
+    compressor.ratio.setValueAtTime(12, audioCtx.currentTime);
+    compressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
+    compressor.release.setValueAtTime(0.25, audioCtx.currentTime);
+    compressor.connect(audioCtx.destination);
+
     globalGain = audioCtx.createGain();
     globalGain.gain.setValueAtTime(0.8, audioCtx.currentTime);
-    globalGain.connect(audioCtx.destination);
+    globalGain.connect(compressor);
 
-    document.getElementById("waveform").addEventListener("change", function(e) {
-        currentWaveform = e.target.value;
-    });
-
+    initLFO();
+    bindControls();
     setupCanvas();
     startAnimation();
 });
+
+function initLFO() {
+    lfoNode = audioCtx.createOscillator();
+    lfoNode.type = 'sine';
+    lfoNode.frequency.setValueAtTime(lfoRate, audioCtx.currentTime);
+
+    lfoGainNode = audioCtx.createGain();
+    lfoGainNode.gain.setValueAtTime(lfoEnabled ? lfoDepth : 0, audioCtx.currentTime);
+
+    lfoNode.connect(lfoGainNode);
+    lfoGainNode.connect(globalGain.gain);
+    lfoNode.start();
+}
+
+function bindControls() {
+    var modeSelect = document.getElementById('synthMode');
+    if (modeSelect) {
+        modeSelect.addEventListener('change', function (e) {
+            currentMode = e.target.value;
+        });
+    }
+
+    bindSlider('additivePartials', function (v) {
+        additivePartialCount = parseInt(v);
+        var defaultAmps = [1.0, 0.5, 0.25, 0.12, 0.08, 0.06, 0.04, 0.03];
+        additivePartialAmplitudes = defaultAmps.slice(0, additivePartialCount);
+    });
+    bindSlider('amModFreqSlider', function (v) { amModFreq = parseFloat(v); });
+    bindSlider('amModDepthSlider', function (v) { amModDepth = parseFloat(v); });
+    bindSlider('fmModFreqSlider', function (v) { fmModFreq = parseFloat(v); });
+    bindSlider('fmModIndexSlider', function (v) { fmModIndex = parseFloat(v); });
+    bindSlider('attackSlider', function (v) { attackTime = parseFloat(v); });
+    bindSlider('decaySlider', function (v) { decayTime = parseFloat(v); });
+    bindSlider('sustainSlider', function (v) { sustainLevel = parseFloat(v); });
+    bindSlider('releaseSlider', function (v) { releaseTime = parseFloat(v); });
+    bindSlider('lfoRateSlider', function (v) {
+        lfoRate = parseFloat(v);
+        if (lfoNode) lfoNode.frequency.setValueAtTime(lfoRate, audioCtx.currentTime);
+    });
+    bindSlider('lfoDepthSlider', function (v) {
+        lfoDepth = parseFloat(v);
+        if (lfoGainNode) lfoGainNode.gain.setValueAtTime(lfoEnabled ? lfoDepth : 0, audioCtx.currentTime);
+    });
+
+    var lfoToggle = document.getElementById('lfoToggle');
+    if (lfoToggle) {
+        lfoToggle.addEventListener('change', function (e) {
+            lfoEnabled = e.target.checked;
+            if (lfoGainNode) lfoGainNode.gain.setValueAtTime(lfoEnabled ? lfoDepth : 0, audioCtx.currentTime);
+        });
+    }
+
+    var volumeSlider = document.getElementById('volumeSlider');
+    if (volumeSlider) {
+        volumeSlider.addEventListener('input', function (e) {
+            var val = parseFloat(e.target.value);
+            if (globalGain) globalGain.gain.setValueAtTime(val, audioCtx.currentTime);
+            updateLabel('volumeSlider', val);
+        });
+    }
+}
+
+function bindSlider(id, callback) {
+    var el = document.getElementById(id);
+    if (el) {
+        el.addEventListener('input', function (e) {
+            callback(e.target.value);
+            updateLabel(id, e.target.value);
+        });
+    }
+}
+
+function updateLabel(id, value) {
+    var label = document.getElementById(id + 'Val');
+    if (label) label.textContent = value;
+}
 
 const keyboardFrequencyMap = {
     '90': 261.625565300598634,  //Z - C
@@ -49,35 +154,17 @@ const keyboardFrequencyMap = {
 window.addEventListener('keydown', keyDown, false);
 window.addEventListener('keyup', keyUp, false);
 
-const activeOscillators = {}
-const releaseTime = 0.15; //seconds
-const attackTime = 0.01; 
-const decayTime = 0.08;
-const sustainLevel = 0.35;
-const basePeak = 0.35;
+const activeNotes = {};
 
-/**
- * Handles keydown events to start playing a note.
- * @param {object} event The event object from the keydown event.
- */
 function keyDown(event) {
-    if (event.repeat){
-        return;
-    }
-    if (audioCtx?.state === "suspended"){
-        audioCtx.resume();
-    }
+    if (event.repeat) return;
+    if (audioCtx?.state === "suspended") audioCtx.resume();
+
     const key = (event.detail || event.which).toString();
-    
+
     if (keyboardFrequencyMap[key]) {
-        // If note is already playing, stop it first
-        if (activeOscillators[key]) {
-            const { osc, gain } = activeOscillators[key];
-            osc.onended = null; // Prevent cleanup from happening
-            osc.stop();
-            gain.disconnect();
-            removeVisualNote(key); // Clean up visualization too
-            delete activeOscillators[key];
+        if (activeNotes[key]) {
+            stopNote(key);
         }
         playNote(key);
     }
@@ -85,76 +172,153 @@ function keyDown(event) {
 
 function keyUp(event) {
     const key = (event.detail || event.which).toString();
-    if (keyboardFrequencyMap[key] && activeOscillators[key]) {
-        const now = audioCtx.currentTime;
-        const { osc, gain } = activeOscillators[key];
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setTargetAtTime(0.0001, now, releaseTime / 3);
-        osc.stop(now + releaseTime * 3);
-        
-        releaseVisualNote(key);
-        osc.onended = () => {
-            delete activeOscillators[key];
-            removeVisualNote(key);
-        };
+    if (keyboardFrequencyMap[key] && activeNotes[key]) {
+        releaseNote(key);
     }
 }
 
-// function keyUp(event) {
-//     const key = (event.detail || event.which).toString();
-//     if (keyboardFrequencyMap[key] && activeOscillators[key]) {
-//         const now = audioCtx.currentTime;
-//         const { osc, gain } = activeOscillators[key];
-//         gain.gain.cancelScheduledValues(now);
-//         gain.gain.setTargetAtTime(0.0001, now, releaseTime / 3);
-//         osc.stop(now + releaseTime + 0.02);
-//         // Defer delete until after release completes
-//         // osc.onended = () => {
-//         //     osc.disconnect();
-//         //     gain.disconnect();
-//         //     delete activeOscillators[key];
-//         // };
-//         delete activeOscillators[key];
-//     }
-// }
+function stopNote(key) {
+    const note = activeNotes[key];
+    if (!note) return;
+    note.oscillators.forEach(function (o) {
+        o.onended = null;
+        o.stop();
+    });
+    note.gainNode.disconnect();
+    removeVisualNote(key);
+    delete activeNotes[key];
+}
 
-function updateGains(){
-    let N = Object.keys(activeOscillators).length;
-    if (N === 0){
-        return;
-    }
-    const Scaled = basePeak / N;
+function releaseNote(key) {
+    const note = activeNotes[key];
+    if (!note) return;
+
     const now = audioCtx.currentTime;
-    for (const key in activeOscillators){
-        const {gain} = activeOscillators[key];
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(gain.gain.value, now);
-        gain.gain.exponentialRampToValueAtTime(Scaled * sustainLevel, now + 0.05);
+    note.gainNode.gain.cancelScheduledValues(now);
+    note.gainNode.gain.setValueAtTime(note.gainNode.gain.value, now);
+    note.gainNode.gain.setTargetAtTime(0.0001, now, releaseTime / 3);
+
+    note.oscillators.forEach(function (o) {
+        o.stop(now + releaseTime * 3);
+    });
+
+    releaseVisualNote(key);
+
+    var firstOsc = note.oscillators[0];
+    firstOsc.onended = function () {
+        delete activeNotes[key];
+        removeVisualNote(key);
+    };
+}
+
+function updateGains() {
+    var N = Object.keys(activeNotes).length;
+    if (N === 0) return;
+    var scaled = basePeak / N;
+    var now = audioCtx.currentTime;
+    for (var k in activeNotes) {
+        var note = activeNotes[k];
+        note.gainNode.gain.cancelScheduledValues(now);
+        note.gainNode.gain.setValueAtTime(note.gainNode.gain.value, now);
+        note.gainNode.gain.exponentialRampToValueAtTime(scaled * sustainLevel, now + 0.05);
     }
 }
+
 function playNote(key) {
-    const osc = audioCtx.createOscillator();
-    const noteGain = audioCtx.createGain();
+    var freq = keyboardFrequencyMap[key];
+    var now = audioCtx.currentTime;
+    var N = Object.keys(activeNotes).length + 1;
+    var scaledPeak = basePeak / N;
 
-    const N = Object.keys(activeOscillators).length + 1; // +1 for the note we're adding
-    const scaledPeak = basePeak / N;
-
-    const now = audioCtx.currentTime;
-
-    noteGain.gain.setValueAtTime(0.00001, now); // Increased gain value
+    var noteGain = audioCtx.createGain();
+    noteGain.gain.setValueAtTime(0.00001, now);
     noteGain.gain.exponentialRampToValueAtTime(scaledPeak, now + attackTime);
-    noteGain.gain.exponentialRampToValueAtTime(scaledPeak * sustainLevel, now + attackTime + decayTime);
-    
-
+    noteGain.gain.exponentialRampToValueAtTime(Math.max(scaledPeak * sustainLevel, 0.0001), now + attackTime + decayTime);
     noteGain.connect(globalGain);
-    osc.connect(noteGain);
 
-    osc.frequency.setValueAtTime(keyboardFrequencyMap[key], now);
-    osc.type = currentWaveform; // Choose your favorite waveform
-    osc.start();
-    activeOscillators[key] = { osc: osc, gain: noteGain };
+    var oscillators = [];
 
+    if (currentMode === 'additive') {
+        oscillators = createAdditiveSynth(freq, noteGain, now);
+    } else if (currentMode === 'am') {
+        oscillators = createAMSynth(freq, noteGain, now);
+    } else if (currentMode === 'fm') {
+        oscillators = createFMSynth(freq, noteGain, now);
+    }
+
+    activeNotes[key] = { oscillators: oscillators, gainNode: noteGain };
     updateGains();
-    createVisualNote(key, keyboardFrequencyMap[key]);
+    createVisualNote(key, freq);
+}
 
+function createAdditiveSynth(freq, noteGain, now) {
+    var oscillators = [];
+    var totalAmp = additivePartialAmplitudes.reduce(function (sum, a) { return sum + a; }, 0);
+
+    for (var i = 0; i < additivePartialCount; i++) {
+        var osc = audioCtx.createOscillator();
+        var partialGain = audioCtx.createGain();
+
+        var amp = (additivePartialAmplitudes[i] || (1.0 / (i + 1))) / totalAmp;
+        partialGain.gain.setValueAtTime(amp, now);
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * (i + 1), now);
+        osc.connect(partialGain);
+        partialGain.connect(noteGain);
+        osc.start(now);
+        oscillators.push(osc);
+    }
+
+    return oscillators;
+}
+
+function createAMSynth(freq, noteGain, now) {
+    var carrier = audioCtx.createOscillator();
+    carrier.type = 'sine';
+    carrier.frequency.setValueAtTime(freq, now);
+
+    var carrierAmpGain = audioCtx.createGain();
+    carrierAmpGain.gain.setValueAtTime(1.0 - amModDepth, now);
+
+    carrier.connect(carrierAmpGain);
+    carrierAmpGain.connect(noteGain);
+
+    var modulator = audioCtx.createOscillator();
+    modulator.type = 'sine';
+    modulator.frequency.setValueAtTime(amModFreq, now);
+
+    var modGain = audioCtx.createGain();
+    modGain.gain.setValueAtTime(amModDepth, now);
+
+    modulator.connect(modGain);
+    modGain.connect(carrierAmpGain.gain);
+
+    carrier.start(now);
+    modulator.start(now);
+
+    return [carrier, modulator];
+}
+
+function createFMSynth(freq, noteGain, now) {
+    var carrier = audioCtx.createOscillator();
+    carrier.type = 'sine';
+    carrier.frequency.setValueAtTime(freq, now);
+
+    carrier.connect(noteGain);
+
+    var modulator = audioCtx.createOscillator();
+    modulator.type = 'sine';
+    modulator.frequency.setValueAtTime(fmModFreq, now);
+
+    var modGain = audioCtx.createGain();
+    modGain.gain.setValueAtTime(fmModIndex, now);
+
+    modulator.connect(modGain);
+    modGain.connect(carrier.frequency);
+
+    carrier.start(now);
+    modulator.start(now);
+
+    return [carrier, modulator];
 }
